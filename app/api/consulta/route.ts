@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { MESES_2026 } from '@/lib/types'
+import { calcularCuotas } from '@/lib/cuotas'
 
 export async function GET(req: NextRequest) {
   const codigo = req.nextUrl.searchParams.get('codigo')?.toUpperCase()
@@ -29,44 +30,28 @@ export async function GET(req: NextRequest) {
 
   const { data: pagos } = await supabase
     .from('movimientos')
-    .select('mes_cuota, fecha, monto')
+    .select('fecha, monto')
     .eq('alumno_id', alumno.id)
     .eq('categoria', 'Cuotas')
     .gt('monto', 0)
+    .order('fecha', { ascending: true })
 
-  const mesesPagados = new Map<string, string>()
-  let saldoAFavor = 0
-
-  for (const pago of pagos ?? []) {
-    if (pago.mes_cuota) {
-      mesesPagados.set(pago.mes_cuota, pago.fecha)
-    } else {
-      saldoAFavor += pago.monto
-    }
-  }
-
-  // Determinar el mes parcial: primer mes no pagado donde aplica el saldo a favor
-  const primerMesSinPagar = MESES_2026.find(m => !mesesPagados.has(m.key))
-  const mesParcial = saldoAFavor > 0 && primerMesSinPagar ? primerMesSinPagar.key : null
+  const r = calcularCuotas((pagos ?? []).map(p => ({ monto: p.monto, categoria: 'Cuotas' })), cuotaMensual)
 
   const cuotas = MESES_2026.map(({ key, label }) => ({
     mes: key,
     label,
-    pagado: mesesPagados.has(key),
-    fecha: mesesPagados.get(key),
-    parcial: key === mesParcial ? saldoAFavor : 0,
+    pagado: r.mesesPagados.includes(key),
+    fecha: undefined,
+    parcial: key === r.mesParcial ? r.parcial : 0,
   }))
-
-  const mesesPagadosCount = mesesPagados.size
-  const totalPagado = mesesPagadosCount * cuotaMensual + saldoAFavor
-  const totalPendiente = Math.max(0, (MESES_2026.length - mesesPagadosCount) * cuotaMensual - saldoAFavor)
 
   return NextResponse.json({
     nombre: alumno.nombre,
     cuotaMensual,
-    totalPagado,
-    totalPendiente,
-    mesesPagados: mesesPagadosCount,
+    totalPagado: r.total,
+    totalPendiente: r.pendiente,
+    mesesPagados: r.completos,
     cuotas,
   })
 }

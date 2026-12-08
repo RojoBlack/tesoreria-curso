@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import Navbar from '@/components/Navbar'
 import { supabaseAdmin } from '@/lib/supabase'
 import { formatCLP, MESES_2026, type Alumno, type Movimiento, type Config, type Donacion } from '@/lib/types'
+import { calcularCuotas, type ResumenCuotas } from '@/lib/cuotas'
 import FormMovimiento from './FormMovimiento'
 import GestionAlumnos from './GestionAlumnos'
 import TablaAlumnosTesorero from './TablaAlumnosTesorero'
@@ -40,30 +41,19 @@ export default async function TesoreroPage() {
   const totalGastos = movimientos.filter(m => m.monto < 0).reduce((s, m) => s + m.monto, 0)
   const saldo = totalIngresos + totalGastos
 
-  const pagosMap = new Map<string, Set<string>>()
-  const saldoAFavorMap = new Map<string, number>()
+  const resumenMap: Record<string, ResumenCuotas> = {}
   for (const a of alumnosActivos) {
-    pagosMap.set(a.id, new Set())
-    saldoAFavorMap.set(a.id, 0)
+    resumenMap[a.id] = calcularCuotas(movimientos.filter(m => m.alumno_id === a.id), cuotaMensual)
   }
-  for (const mov of movimientos) {
-    if (mov.alumno_id && mov.monto > 0 && mov.categoria === 'Cuotas') {
-      if (mov.mes_cuota) {
-        pagosMap.get(mov.alumno_id)?.add(mov.mes_cuota)
-      } else {
-        saldoAFavorMap.set(mov.alumno_id, (saldoAFavorMap.get(mov.alumno_id) ?? 0) + mov.monto)
-      }
-    }
-  }
+  const pagadoMap = Object.fromEntries(Object.entries(resumenMap).map(([id, r]) => [id, r.total]))
 
   const totalEsperado = alumnosActivos.length * MESES_2026.length * cuotaMensual
-  const totalRecaudado = [...pagosMap.values()].reduce((s, m) => s + m.size * cuotaMensual, 0)
-    + [...saldoAFavorMap.values()].reduce((s, v) => s + v, 0)
-  const alumnosAlDia = alumnosActivos.filter(a => {
-    const meses = pagosMap.get(a.id)?.size ?? 0
-    const saldo = saldoAFavorMap.get(a.id) ?? 0
-    return Math.max(0, (MESES_2026.length - meses) * cuotaMensual - saldo) === 0
-  }).length
+  // Incluye lo pagado por alumnos retirados o eliminados (esa plata sigue en el curso)
+  const totalRecaudado = movimientos
+    .filter(m => m.categoria === 'Cuotas' && m.monto > 0)
+    .reduce((s, m) => s + m.monto, 0)
+  const porRecaudar = alumnosActivos.reduce((s, a) => s + resumenMap[a.id].pendiente, 0)
+  const alumnosAlDia = alumnosActivos.filter(a => resumenMap[a.id].pendiente === 0).length
 
   return (
     <>
@@ -74,7 +64,7 @@ export default async function TesoreroPage() {
             Panel Tesorero
           </h1>
           <p style={{ margin: 0, color: 'var(--texto-suave)', fontSize: '0.9rem' }}>
-            Acceso completo · {alumnosActivos.length} alumnos activos
+            Acceso completo · {alumnosActivos.length} alumnos activos · Total esperado {formatCLP(totalEsperado)}
           </p>
         </header>
 
@@ -83,13 +73,13 @@ export default async function TesoreroPage() {
           <Tarjeta label="Total ingresos" valor={formatCLP(totalIngresos)} />
           <Tarjeta label="Total gastos" valor={formatCLP(Math.abs(totalGastos))} suave />
           <Tarjeta label="Cuotas recaudadas" valor={formatCLP(totalRecaudado)} />
-          <Tarjeta label="Por recaudar" valor={formatCLP(totalEsperado - totalRecaudado)} suave />
+          <Tarjeta label="Por recaudar" valor={formatCLP(porRecaudar)} suave />
           <Tarjeta label="Alumnos al día" valor={`${alumnosAlDia} / ${alumnosActivos.length}`} />
         </div>
 
         <div className="card" style={{ marginBottom: '1.5rem' }}>
           <h2 style={{ margin: '0 0 1rem', fontSize: '1.1rem', color: 'var(--azul)' }}>Registrar movimiento</h2>
-          <FormMovimiento alumnos={alumnosActivos} />
+          <FormMovimiento alumnos={alumnosActivos} pagadoMap={pagadoMap} cuotaMensual={cuotaMensual} />
         </div>
 
         <div className="card" style={{ marginBottom: '1.5rem' }}>
@@ -98,8 +88,7 @@ export default async function TesoreroPage() {
             alumnos={alumnosActivos}
             movimientos={movimientos}
             cuotaMensual={cuotaMensual}
-            pagosMap={Object.fromEntries([...pagosMap.entries()].map(([k, v]) => [k, [...v]]))}
-            saldoAFavorMap={Object.fromEntries(saldoAFavorMap)}
+            resumenMap={resumenMap}
           />
         </div>
 

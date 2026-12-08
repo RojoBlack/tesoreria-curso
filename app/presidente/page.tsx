@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import Navbar from '@/components/Navbar'
 import { supabaseAdmin } from '@/lib/supabase'
 import { formatCLP, MESES_2026, type Alumno, type Movimiento, type Config } from '@/lib/types'
+import { calcularCuotas, type ResumenCuotas } from '@/lib/cuotas'
 import TablaAlumnosPresidente from './TablaAlumnosPresidente'
 import ResumenImprimible from './ResumenImprimible'
 
@@ -34,17 +35,20 @@ export default async function PresidentePage() {
   const totalGastos = movimientos.filter(m => m.monto < 0).reduce((s, m) => s + m.monto, 0)
   const saldo = totalIngresos + totalGastos
 
+  const resumenMap: Record<string, ResumenCuotas> = {}
   const pagosMap = new Map<string, Set<string>>()
-  for (const alumno of alumnos) pagosMap.set(alumno.id, new Set())
-  for (const mov of movimientos) {
-    if (mov.alumno_id && mov.mes_cuota && mov.monto > 0 && mov.categoria === 'Cuotas') {
-      pagosMap.get(mov.alumno_id)?.add(mov.mes_cuota)
-    }
+  for (const a of alumnos) {
+    const r = calcularCuotas(movimientos.filter(m => m.alumno_id === a.id), cuotaMensual)
+    resumenMap[a.id] = r
+    pagosMap.set(a.id, new Set(r.mesesPagados))
   }
 
-  const totalEsperado = alumnos.length * MESES_2026.length * cuotaMensual
-  const totalRecaudado = [...pagosMap.values()].reduce((s, m) => s + m.size * cuotaMensual, 0)
-  const alumnosAlDia = alumnos.filter(a => pagosMap.get(a.id)?.size === MESES_2026.length).length
+  // Incluye lo pagado por alumnos retirados o eliminados (esa plata sigue en el curso)
+  const totalRecaudado = movimientos
+    .filter(m => m.categoria === 'Cuotas' && m.monto > 0)
+    .reduce((s, m) => s + m.monto, 0)
+  const porRecaudar = alumnos.reduce((s, a) => s + resumenMap[a.id].pendiente, 0)
+  const alumnosAlDia = alumnos.filter(a => resumenMap[a.id].pendiente === 0).length
 
   const comparativaMeses = MESES_2026.map(({ key, label }) => {
     const ingresos = movimientos.filter(m => m.monto > 0 && m.fecha.startsWith(key)).reduce((s, m) => s + m.monto, 0)
@@ -72,17 +76,16 @@ export default async function PresidentePage() {
             totalIngresos={totalIngresos}
             totalGastos={totalGastos}
             totalRecaudado={totalRecaudado}
-            totalEsperado={totalEsperado}
+            porRecaudar={porRecaudar}
             alumnosAlDia={alumnosAlDia}
-            pagosMap={Object.fromEntries([...pagosMap.entries()].map(([k, v]) => [k, [...v]]))}
-            cuotaMensual={cuotaMensual}
+            resumenMap={resumenMap}
           />
         </header>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
           <Tarjeta label="Saldo disponible" valor={formatCLP(saldo)} destacado />
           <Tarjeta label="Cuotas recaudadas" valor={formatCLP(totalRecaudado)} />
-          <Tarjeta label="Por recaudar" valor={formatCLP(totalEsperado - totalRecaudado)} suave />
+          <Tarjeta label="Por recaudar" valor={formatCLP(porRecaudar)} suave />
           <Tarjeta label="Alumnos al día" valor={`${alumnosAlDia} / ${alumnos.length}`} />
         </div>
 
@@ -141,7 +144,7 @@ export default async function PresidentePage() {
             alumnos={alumnos}
             movimientos={movimientos}
             cuotaMensual={cuotaMensual}
-            pagosMap={Object.fromEntries([...pagosMap.entries()].map(([k, v]) => [k, [...v]]))}
+            resumenMap={resumenMap}
           />
         </div>
       </main>

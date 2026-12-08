@@ -1,5 +1,6 @@
 'use client'
 import { formatCLP, MESES_2026, type Alumno } from '@/lib/types'
+import type { ResumenCuotas } from '@/lib/cuotas'
 
 interface Props {
   alumnos: Alumno[]
@@ -7,20 +8,20 @@ interface Props {
   totalIngresos: number
   totalGastos: number
   totalRecaudado: number
-  totalEsperado: number
+  porRecaudar: number
   alumnosAlDia: number
-  pagosMap: Record<string, string[]>
-  cuotaMensual: number
+  resumenMap: Record<string, ResumenCuotas>
 }
 
-export default function ResumenImprimible({ alumnos, saldo, totalIngresos, totalGastos, totalRecaudado, totalEsperado, alumnosAlDia, pagosMap, cuotaMensual }: Props) {
+export default function ResumenImprimible({ alumnos, saldo, totalIngresos, totalGastos, totalRecaudado, porRecaudar, alumnosAlDia, resumenMap }: Props) {
 
   function imprimir() {
     const alumnosConPendiente = alumnos
       .map(a => ({
         nombre: a.nombre,
-        pagados: (pagosMap[a.id] ?? []).length,
-        pendiente: (MESES_2026.length - (pagosMap[a.id] ?? []).length) * cuotaMensual,
+        pagados: resumenMap[a.id]?.completos ?? 0,
+        parcial: resumenMap[a.id]?.parcial ?? 0,
+        pendiente: resumenMap[a.id]?.pendiente ?? 0,
       }))
       .filter(a => a.pendiente > 0)
       .sort((a, b) => b.pendiente - a.pendiente)
@@ -73,7 +74,7 @@ export default function ResumenImprimible({ alumnos, saldo, totalIngresos, total
     </div>
     <div class="tarjeta">
       <div class="tarjeta-label">Por recaudar</div>
-      <div class="tarjeta-valor">${formatCLP(totalEsperado - totalRecaudado)}</div>
+      <div class="tarjeta-valor">${formatCLP(porRecaudar)}</div>
     </div>
     <div class="tarjeta">
       <div class="tarjeta-label">Alumnos al día</div>
@@ -89,7 +90,7 @@ export default function ResumenImprimible({ alumnos, saldo, totalIngresos, total
       ${alumnosConPendiente.map(a => `
         <tr>
           <td>${a.nombre}</td>
-          <td>${a.pagados} / ${MESES_2026.length}</td>
+          <td>${a.pagados} / ${MESES_2026.length}${a.parcial > 0 ? ` (+ ${formatCLP(a.parcial)})` : ''}</td>
           <td class="rojo">${formatCLP(a.pendiente)}</td>
         </tr>
       `).join('')}

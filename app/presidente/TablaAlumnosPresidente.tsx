@@ -1,20 +1,17 @@
 'use client'
 import { useState } from 'react'
 import { formatCLP, MESES_2026, type Alumno, type Movimiento } from '@/lib/types'
+import type { ResumenCuotas } from '@/lib/cuotas'
 
 interface Props {
   alumnos: Alumno[]
   movimientos: Movimiento[]
   cuotaMensual: number
-  pagosMap: Record<string, string[]>
+  resumenMap: Record<string, ResumenCuotas>
 }
 
-export default function TablaAlumnosPresidente({ alumnos, movimientos, cuotaMensual, pagosMap }: Props) {
+export default function TablaAlumnosPresidente({ alumnos, movimientos, cuotaMensual, resumenMap }: Props) {
   const [expandido, setExpandido] = useState<string | null>(null)
-
-  function toggleExpandir(id: string) {
-    setExpandido(prev => prev === id ? null : id)
-  }
 
   return (
     <div style={{ overflowX: 'auto' }}>
@@ -31,10 +28,8 @@ export default function TablaAlumnosPresidente({ alumnos, movimientos, cuotaMens
         </thead>
         <tbody>
           {alumnos.map((alumno, i) => {
-            const mesesPagados = pagosMap[alumno.id] ?? []
-            const pagado = mesesPagados.length * cuotaMensual
-            const pendiente = (MESES_2026.length - mesesPagados.length) * cuotaMensual
-            const alDia = pendiente === 0
+            const r = resumenMap[alumno.id]
+            const alDia = r.pendiente === 0
             const isOpen = expandido === alumno.id
             const movAlumno = movimientos.filter(m => m.alumno_id === alumno.id)
 
@@ -48,19 +43,18 @@ export default function TablaAlumnosPresidente({ alumnos, movimientos, cuotaMens
                     cursor: 'pointer',
                     transition: 'background 0.15s',
                   }}
-                  onClick={() => toggleExpandir(alumno.id)}
+                  onClick={() => setExpandido(isOpen ? null : alumno.id)}
                 >
-                  <td style={{ padding: '0.7rem 0.75rem', fontWeight: 500 }}>
-                    {alumno.nombre}
-                  </td>
+                  <td style={{ padding: '0.7rem 0.75rem', fontWeight: 500 }}>{alumno.nombre}</td>
                   <td style={{ padding: '0.7rem 0.75rem', textAlign: 'center', color: 'var(--texto-suave)' }}>
-                    {mesesPagados.length} / {MESES_2026.length}
+                    {r.completos} / {MESES_2026.length}
+                    {r.parcial > 0 && <span style={{ marginLeft: '0.3rem', color: 'var(--dorado-oscuro)' }}>◑</span>}
                   </td>
                   <td style={{ padding: '0.7rem 0.75rem', textAlign: 'right', color: 'var(--verde)', fontWeight: 600 }}>
-                    {formatCLP(pagado)}
+                    {formatCLP(r.total)}
                   </td>
-                  <td style={{ padding: '0.7rem 0.75rem', textAlign: 'right', color: pendiente > 0 ? 'var(--rojo)' : 'var(--texto-suave)', fontWeight: 600 }}>
-                    {formatCLP(pendiente)}
+                  <td style={{ padding: '0.7rem 0.75rem', textAlign: 'right', color: r.pendiente > 0 ? 'var(--rojo)' : 'var(--texto-suave)', fontWeight: 600 }}>
+                    {formatCLP(r.pendiente)}
                   </td>
                   <td style={{ padding: '0.7rem 0.75rem', textAlign: 'center' }}>
                     <span className={alDia ? 'badge-verde' : 'badge-rojo'}>
@@ -76,7 +70,7 @@ export default function TablaAlumnosPresidente({ alumnos, movimientos, cuotaMens
                     <td colSpan={6} style={{ padding: '0 0.75rem 1rem', background: 'var(--verde-claro)' }}>
                       <DetalleAlumno
                         alumno={alumno}
-                        mesesPagados={mesesPagados}
+                        resumen={r}
                         movimientos={movAlumno}
                         cuotaMensual={cuotaMensual}
                       />
@@ -92,18 +86,13 @@ export default function TablaAlumnosPresidente({ alumnos, movimientos, cuotaMens
   )
 }
 
-function DetalleAlumno({ alumno, mesesPagados, movimientos, cuotaMensual }: {
+function DetalleAlumno({ alumno, resumen, movimientos, cuotaMensual }: {
   alumno: Alumno
-  mesesPagados: string[]
+  resumen: ResumenCuotas
   movimientos: Movimiento[]
   cuotaMensual: number
 }) {
-  const pagadosSet = new Set(mesesPagados)
-
-  const pagosConFecha = new Map<string, string>()
-  for (const mov of movimientos) {
-    if (mov.mes_cuota && mov.monto > 0) pagosConFecha.set(mov.mes_cuota, mov.fecha)
-  }
+  const pct = Math.round((resumen.parcial / cuotaMensual) * 100)
 
   return (
     <div style={{ paddingTop: '0.75rem' }}>
@@ -113,8 +102,18 @@ function DetalleAlumno({ alumno, mesesPagados, movimientos, cuotaMensual }: {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '0.4rem', marginBottom: '1rem' }}>
         {MESES_2026.map(({ key, label }) => {
-          const pagado = pagadosSet.has(key)
-          const fecha = pagosConFecha.get(key)
+          if (key === resumen.mesParcial) {
+            return (
+              <div key={key} style={{ borderRadius: '0.4rem', overflow: 'hidden', border: '2px solid var(--dorado)', position: 'relative', minHeight: '48px' }}>
+                <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, var(--azul) ${pct}%, #fff3cd ${pct}%)` }} />
+                <div style={{ position: 'relative', zIndex: 1, padding: '0.4rem 0.6rem' }}>
+                  <p style={{ margin: 0, fontSize: '0.78rem', fontWeight: 700, color: 'white', textShadow: '0 1px 2px rgba(0,0,0,0.3)' }}>◑ {label}</p>
+                  <p style={{ margin: 0, fontSize: '0.68rem', fontWeight: 600, color: 'var(--dorado-oscuro)' }}>{formatCLP(resumen.parcial)}</p>
+                </div>
+              </div>
+            )
+          }
+          const pagado = resumen.mesesPagados.includes(key)
           return (
             <div key={key} style={{
               borderRadius: '0.4rem',
@@ -125,11 +124,6 @@ function DetalleAlumno({ alumno, mesesPagados, movimientos, cuotaMensual }: {
               <p style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600, color: pagado ? 'var(--verde-oscuro)' : 'var(--texto-suave)' }}>
                 {pagado ? '✓ ' : '○ '}{label}
               </p>
-              {pagado && fecha && (
-                <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--texto-suave)' }}>
-                  {new Date(fecha + 'T12:00:00').toLocaleDateString('es-CL', { day: '2-digit', month: 'short' })}
-                </p>
-              )}
             </div>
           )
         })}
